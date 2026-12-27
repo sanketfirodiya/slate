@@ -462,6 +462,23 @@ describe("proxy", () => {
     expect(page.headers.get("location")).toMatch(/\/sign-in$/);
   });
 
+  // Next.js re-renders the page when a Server Action's response changes a
+  // cookie. That render redirects to sign-in and discards what was typed.
+  it("leaves cookies alone when a save finds the session has ended", async () => {
+    replies["/token"] = authError(400, "refresh_token_not_found");
+    const response = await visit("/issues", {
+      session: createSession(-60),
+      method: "POST",
+      headers: { "next-action": "id" },
+    });
+    expect(response.headers.get("location")).toBeNull();
+    // The action itself must still see that the session is gone.
+    expect(response.headers.get("x-middleware-request-cookie") ?? "").not.toContain(
+      "base64-",
+    );
+    expect(response.cookies.getAll()).toEqual([]);
+  });
+
   it("does not treat an outage as signed out", async () => {
     replies["/user"] = { status: 503 };
     const response = await visit("/issues", { session: createSession() });
