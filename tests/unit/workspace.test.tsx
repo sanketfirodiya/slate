@@ -6,11 +6,15 @@ import { useSyncExternalStore } from "react";
 import IssuesError from "@/app/issues/error";
 import IssuesPage from "@/app/issues/page";
 import { Workspace, type WorkspaceData } from "@/components/workspace/workspace";
+import { createIssue, updateIssue } from "@/lib/actions/issues";
 import { requireUser, SessionError } from "@/lib/auth/session";
 import { loadSnapshot } from "@/lib/data/snapshot";
 import type { Issue, Project, WorkspaceSnapshot } from "@/lib/domain/types";
 
-jest.mock("@/lib/actions/issues", () => ({}));
+jest.mock("@/lib/actions/issues", () => ({
+  createIssue: jest.fn(),
+  updateIssue: jest.fn(),
+}));
 jest.mock("@/lib/actions/labels", () => ({}));
 jest.mock("@/lib/actions/projects", () => ({}));
 jest.mock("@/lib/auth/actions", () => ({}));
@@ -256,6 +260,38 @@ describe("command palette", () => {
     expect(url()).toBe("/issues?project=KEY");
   });
 
+  it("starts a project, shows help and returns to all issues", async () => {
+    const user = setup("/issues?project=KEY&view=board");
+    await openPalette(user, "create project{Enter}");
+    expect(
+      await screen.findByRole("dialog", { name: "Create project" }),
+    ).toBeVisible();
+    await user.keyboard("{Escape}");
+    await expectNoDialog();
+
+    await openPalette(user, "shortcuts{Enter}");
+    expect(
+      await screen.findByRole("dialog", { name: /shortcuts/i }),
+    ).toBeVisible();
+    await user.keyboard("{Escape}");
+    await expectNoDialog();
+
+    await openPalette(user, "all issues{Enter}");
+    await expectNoDialog();
+    expect(url()).toBe("/issues?view=board");
+  });
+
+  it("opens from the account menu and returns focus there", async () => {
+    const user = setup();
+    await user.click(button("Account"));
+    expect(await screen.findByRole("menu")).toHaveTextContent(EMAIL);
+    await user.click(screen.getByRole("menuitem", { name: /Command palette/ }));
+    await palette();
+    await user.keyboard("{Escape}");
+    await expectNoDialog();
+    await waitFor(() => expect(button("Account")).toHaveFocus());
+  });
+
   it("says when nothing matches", async () => {
     const user = setup();
     await openPalette(user, "zzz");
@@ -331,6 +367,65 @@ describe("workspace", () => {
     setup("/issues", EMPTY);
     expect(screen.getByText("Create your first project")).toBeInTheDocument();
     expect(button("Add sample data")).toBeInTheDocument();
+  });
+});
+
+describe("messages", () => {
+  /** The pointer-events utilities have no effect in jsdom, which loads no CSS. */
+  function setupMessages(at: string, snapshot = SNAPSHOT) {
+    setup(at, snapshot);
+    return userEvent.setup({ pointerEventsCheck: 0 });
+  }
+
+  // The browser tests cover focus: jsdom does not reproduce the toaster's.
+  it("opens a new issue from its message", async () => {
+    // The form requires a real project ID.
+    const id = "11111111-1111-4111-8111-111111111111";
+    const snapshot = {
+      ...SNAPSHOT,
+      projects: [{ ...project("KEY", "Tracker"), id }],
+      issues: tasks(6).map((task) => ({ ...task, projectId: id })),
+    };
+    const created = { ...issue("KEY", 7, "Fresh"), projectId: id };
+    jest.mocked(createIssue).mockImplementation(async () => {
+      reload({
+        snapshot: { ...snapshot, issues: [created, ...snapshot.issues] },
+        userEmail: EMAIL,
+      });
+      return { ok: true, data: created };
+    });
+    const user = setupMessages("/issues?project=KEY", snapshot);
+    await user.keyboard("c");
+    await screen.findByRole("dialog", { name: "Create issue" });
+    await user.keyboard("Fresh{Enter}");
+    await expectNoDialog();
+
+    await user.click(await screen.findByRole("button", { name: "Open" }));
+    await screen.findByRole("dialog", { name: "KEY-7" });
+    expect(url()).toBe("/issues?project=KEY&issue=KEY-7");
+  });
+
+  it("retries a failed save from a message without closing the sheet", async () => {
+    jest.mocked(updateIssue).mockResolvedValue({
+      ok: false,
+      code: "unavailable",
+      message: "Not saved.",
+    });
+    const user = setupMessages("/issues?issue=KEY-6");
+    const sheet = await screen.findByRole("dialog", { name: "KEY-6" });
+    await user.click(within(sheet).getByRole("button", { name: /^Status/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Done" }));
+    // The page behind the sheet, with its messages, is hidden from role queries.
+    await user.click(await screen.findByText("Retry"));
+
+    await waitFor(() => expect(updateIssue).toHaveBeenCalledTimes(2));
+    expect(jest.mocked(updateIssue).mock.calls[1]).toEqual(
+      jest.mocked(updateIssue).mock.calls[0],
+    );
+    expect(screen.getByRole("dialog", { name: "KEY-6" })).toBeVisible();
+    expect(
+      within(sheet).getByRole("button", { name: "Status of KEY-6: Todo" }),
+    ).toBeVisible();
   });
 });
 

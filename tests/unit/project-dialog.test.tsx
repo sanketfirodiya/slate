@@ -446,6 +446,25 @@ describe("sidebar", () => {
     await waitFor(() => expect(button("Open navigation")).toHaveFocus());
   });
 
+  it("closes the narrow-screen sheet when the window widens", async () => {
+    const listeners = new Set<() => void>();
+    const query = {
+      matches: false,
+      addEventListener: (_: string, listener: () => void) =>
+        listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) =>
+        listeners.delete(listener),
+    };
+    window.matchMedia = jest.fn().mockReturnValue(query);
+    const { user } = setup();
+    await user.click(button("Open navigation"));
+    await screen.findByRole("dialog", { name: "Navigation" });
+    query.matches = true;
+    act(() => listeners.forEach((listener) => listener()));
+    await expectClosed();
+    expect(listeners.size).toBe(0);
+  });
+
   it("reports a failed sign-out", async () => {
     jest.mocked(signOut).mockRejectedValue(new TypeError("Failed to fetch"));
     const { user } = setup();

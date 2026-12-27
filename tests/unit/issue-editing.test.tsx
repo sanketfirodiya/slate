@@ -552,6 +552,47 @@ describe("labels", () => {
     expect(mockAddLabel).not.toHaveBeenCalled();
   });
 
+  it("says so when a new label exists but could not be added", async () => {
+    mockCreateLabel.mockResolvedValue(
+      ok({ id: uuid(23), name: "ops", color: "in-progress" }),
+    );
+    mockAddLabel.mockResolvedValue(failed("Not added."));
+    const { user } = setup();
+    const sheet = await openLogin(user);
+    await user.click(sheet.getByRole("button", { name: "Edit labels" }));
+    await user.type(await labelSearch(), "ops{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not added.");
+    expect(mockCreateLabel).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a name over the limit without a request", async () => {
+    const { user } = setup();
+    const sheet = await openLogin(user);
+    await user.click(sheet.getByRole("button", { name: "Edit labels" }));
+    await user.click(await labelSearch());
+    await user.paste("x".repeat(41));
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/40/);
+    expect(mockCreateLabel).not.toHaveBeenCalled();
+  });
+
+  it("can take a label off again before the issue is created", async () => {
+    mockCreate.mockResolvedValue(ok(LOGIN));
+    const { user } = setup("/issues?project=KEY");
+    const dialog = await openCreate(user);
+    await user.type(dialog.getByLabelText("Title"), "New page");
+    await user.click(dialog.getByRole("button", { name: "Add labels" }));
+    await user.click(await screen.findByRole("option", { name: "docs" }));
+    await user.click(screen.getByRole("option", { name: "Bug" }));
+    await user.click(screen.getByRole("option", { name: "docs" }));
+    await user.keyboard("{Escape}");
+    await user.click(dialog.getByRole("button", { name: "Create issue" }));
+    await expectClosed();
+    expect(mockCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ labelIds: [BUG.id] }),
+    );
+  });
+
   it("shows a failure that arrives after the menu was closed", async () => {
     const save = deferred<Awaited<ReturnType<typeof addIssueLabel>>>();
     mockAddLabel.mockReturnValue(save.promise);

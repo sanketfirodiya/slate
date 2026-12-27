@@ -310,6 +310,20 @@ test.describe("signed in", () => {
     await expect(issueButton(page, "After the edit")).toBeVisible();
   });
 
+  test("moves focus into an issue opened from its message", async () => {
+    await openWorkspace(page, `?project=${key}`);
+    const identifier = await createIssue(page, "Opened from a message");
+    await page.getByRole("button", { name: "Open", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: identifier });
+    await expect(sheet).toBeFocused();
+    // The message returns focus to the page as it leaves.
+    await page.mouse.move(0, 0);
+    await expect(page.getByText(`${identifier} created`)).toHaveCount(0);
+    await expect(sheet).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+  });
+
   test("keeps the text of a failed save and can retry", async () => {
     await openWorkspace(page, `?project=${key}`);
     await createIssue(page, "Saved while offline");

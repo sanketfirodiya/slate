@@ -161,6 +161,15 @@ describe.each(ACTIONS)("%s", (_name, run) => {
     expect(JSON.stringify(logged.mock.calls)).toContain("XX000");
   });
 
+  it("does not report success when the saved row is missing", async () => {
+    reply = { body: null };
+    expect(await createLabel({ name: "Bug" })).toMatchObject({
+      ok: false,
+      code: "unexpected",
+    });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("turns a thrown error into a failure", async () => {
     jest.mocked(requireUser).mockRejectedValue(new Error("private text"));
     expect(await run()).toMatchObject({ ok: false, code: "unexpected" });
