@@ -24,6 +24,33 @@ async function signIn(page: Page) {
   await page.waitForURL("**/issues");
 }
 
+/** Simulates a session expiring while the user has an unsaved form open. */
+async function expireSession(page: Page) {
+  const cookies = (await page.context().cookies()).filter((cookie) =>
+    /^sb-.+-auth-token(?:\.\d+)?$/.test(cookie.name),
+  );
+  expect(cookies.length).toBeGreaterThan(0);
+  cookies.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const value = cookies.map((cookie) => cookie.value).join("");
+  expect(value.startsWith("base64-")).toBe(true);
+  const session = JSON.parse(
+    Buffer.from(value.slice(7), "base64url").toString("utf8"),
+  );
+  session.expires_at = Math.floor(Date.now() / 1000) - 60;
+  session.refresh_token = "expired-browser-test-refresh-token";
+  const encoded = `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+  const base = cookies[0].name.replace(/\.\d+$/, "");
+  for (const cookie of cookies) {
+    await page.context().clearCookies({ name: cookie.name });
+  }
+  const chunks = encoded.match(/.{1,3180}/g)!;
+  await page.context().addCookies(chunks.map((value, index) => ({
+    ...cookies[0],
+    name: chunks.length === 1 ? base : `${base}.${index}`,
+    value,
+  })));
+}
+
 /** Loads the workspace and waits until it reacts to keys. */
 async function openWorkspace(page: Page, query = "") {
   await page.goto(`/issues${query}`);
@@ -188,6 +215,34 @@ test.describe("signed in", () => {
     await page.waitForURL("**/sign-in");
     await page.goto("/issues");
     await expect(page).toHaveURL(/\/sign-in/);
+  });
+
+  test("keeps a new issue draft when the session cannot refresh", async () => {
+    await openWorkspace(page, `?project=${key}`);
+    await page.getByRole("button", { name: "New issue" }).click();
+    const dialog = page.getByRole("dialog", { name: "Create issue" });
+    await dialog.getByLabel("Title").fill("Unsaved session-expiry draft");
+    await dialog.getByLabel("Description").fill("Keep this description too");
+    await expireSession(page);
+    await dialog.getByRole("button", { name: "Create issue" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Your session has ended");
+    await expect(page).toHaveURL(/\/issues/);
+    await expect(dialog.getByLabel("Title")).toHaveValue("Unsaved session-expiry draft");
+    await expect(dialog.getByLabel("Description")).toHaveValue("Keep this description too");
+  });
+
+  test("keeps an edited issue draft when the session cannot refresh", async () => {
+    await openWorkspace(page, `?project=${key}`);
+    await createIssue(page, "Session-expiry original");
+    const sheet = await openIssue(page, "Session-expiry original");
+    await sheet.getByLabel("Title").fill("Unsaved session-expiry edit");
+    await sheet.getByLabel("Description").fill("Keep the edited description");
+    await expireSession(page);
+    await sheet.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(sheet.getByRole("alert")).toContainText("Your session has ended");
+    await expect(page).toHaveURL(/\/issues/);
+    await expect(sheet.getByLabel("Title")).toHaveValue("Unsaved session-expiry edit");
+    await expect(sheet.getByLabel("Description")).toHaveValue("Keep the edited description");
   });
 
   test("validates, renames and archives a project", async () => {

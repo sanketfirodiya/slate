@@ -454,6 +454,22 @@ describe("proxy", () => {
     });
   });
 
+  it("persists a successfully refreshed session during a Server Action", async () => {
+    replies["/token"] = { body: { ...createSession(), refresh_token: "next" } };
+    replies["/user"] = { body: USER };
+    const response = await visit("/issues", {
+      session: createSession(-60),
+      method: "POST",
+      headers: { "next-action": "id" },
+    });
+    expect(response.headers.get("location")).toBeNull();
+    const cookie = response.cookies.get(SESSION_COOKIE);
+    expect(cookie).toMatchObject({ httpOnly: true });
+    expect(response.headers.get("x-middleware-request-cookie")).toContain(
+      cookie?.value,
+    );
+  });
+
   it("does not redirect a Server Action, but does redirect a faked one", async () => {
     const headers = { "next-action": "id" };
     const action = await visit("/issues", { method: "POST", headers });

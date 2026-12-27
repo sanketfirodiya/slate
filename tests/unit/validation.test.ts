@@ -40,7 +40,7 @@ const issueErrors = (input: object) => {
 
 describe("agreement with the migration", () => {
   const sql = readFileSync(
-    join(process.cwd(), "supabase/migrations/20261227030000_init.sql"),
+    join(process.cwd(), "supabase/migrations/20261227091247_init.sql"),
     "utf8",
   );
   const table = (name: string) => {

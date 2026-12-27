@@ -79,8 +79,14 @@ export async function updateSession(
     ? redirectTo(request, "/sign-in")
     : NextResponse.next({ request });
 
-  for (const { name, value, options } of cookiesToSet) {
-    response.cookies.set(name, value, options);
+  // Clearing a response cookie makes Next.js re-render a Server Action's
+  // page, which redirects to sign-in and loses the open form's draft. The
+  // request cookies above are still cleared so the action rejects the save.
+  // A later page navigation clears the browser cookie in the usual way.
+  if (!(isServerAction && session.status === "signed_out")) {
+    for (const { name, value, options } of cookiesToSet) {
+      response.cookies.set(name, value, options);
+    }
   }
   for (const [name, value] of Object.entries(headersToSet)) {
     response.headers.set(name, value);
